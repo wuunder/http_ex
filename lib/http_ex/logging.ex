@@ -25,6 +25,12 @@ defmodule HTTPEx.Logging do
     result
   end
 
+  def trace_attribute(attributes) do
+    if tracing?() do
+      Tracing.set_attributes(attributes)
+    end
+  end
+
   def span(span, func) when is_function(func) and is_binary(span) do
     if tracing?() do
       Tracing.with_span span do
