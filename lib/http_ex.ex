@@ -148,9 +148,9 @@ defmodule HTTPEx do
     # Make sure the request body contains correct data
     validate_body!(request)
 
-    # Wraps the entire HTTP call into one single `HTTP` span
-    # Each retry will spawn with a `[method]` underneath it.
-    Logging.span("HTTP", fn ->
+    # Wraps the entire HTTP mechanism into a single `HTTP [method]` span.
+
+    Logging.span("HTTP #{Request.trace_method(request.method)}", fn ->
       request
       |> Request.init()
       |> Logging.trace()
@@ -220,32 +220,41 @@ defmodule HTTPEx do
   defp can_be_retried?(_request, _error), do: false
 
   defp request_with_retries(%Request{} = request) do
-    # Wrap the actual call in a span underneath the HTTP span with the name of the method
-    # This results in the following trace:
+    # The calls are not wrapped as spans to reduce the amount of spans.
+    # In the past this used to be:
     #
     # - HTTP
     #   - POST
     #   - retry_sleep
     #   - POST
+    #
+    # This is changed to all contain information on the root HTTP call where the response/request information will be
+    # overwritten to only be the latest entry.
+    # If a retry is attempted but the original fails and the latter fails too this is still correct as the stored data
+    # is the same failure.
+    # If a retry is attempted and the latter succeeds we do not care about the retry attempts as the final call is
+    # successful.
+    #
+    # This results in:
+    #
+    # - HTTP (attributes of POST and retry_attempts: 1)
+    Logging.trace_attribute(retry_attempts: request.retries)
+
     if request.retries >= 2 do
-      Logging.span("retry_sleep", fn ->
-        Process.sleep(@retry_wait * request.retries)
-      end)
+      Process.sleep(@retry_wait * request.retries)
     end
 
     backend = request.options[:backend] || @backend
 
     response =
-      Logging.span(Request.trace_method(request.method), fn ->
-        request
-        |> Logging.trace()
-        |> Logging.log()
-        |> backend.request()
-        |> to_response(request.retries)
-        |> validate_response(request)
-        |> Logging.trace()
-        |> Logging.log()
-      end)
+      request
+      |> Logging.trace()
+      |> Logging.log()
+      |> backend.request()
+      |> to_response(request.retries)
+      |> validate_response(request)
+      |> Logging.trace()
+      |> Logging.log()
 
     if retry?(request, response) do
       request
