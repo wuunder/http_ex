@@ -1,6 +1,13 @@
 # Changelog
 
+## v0.2.9 (2026-12-24)
+
+### Changes
+
+- Combine HTTP and method spans into one.
+
 ## v0.2.7 (2026-04-28)
+
 ### Bug Fixes
 
 - Handle Finch.TransportError and Finch.HTTPError.
